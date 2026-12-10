@@ -1,8 +1,10 @@
-from typing import Optional
+from typing import Any, Dict, Optional
 from fastapi import APIRouter
 from pydantic import BaseModel
 from app.core.config import settings
 from app.core.logging import logger
+from app.core.cache import cache_manager
+from app.core.rate_limiter import api_rate_limiter
 
 router = APIRouter(prefix="/api/config", tags=["Configuration"])
 
@@ -16,6 +18,9 @@ class ConfigStatus(BaseModel):
     brave_key_configured: bool
     database_url: str
     max_sources: int
+    guardrails_enabled: bool = True
+    cache_enabled: bool = True
+    rate_limit_enabled: bool = True
 
 
 class UpdateConfigPayload(BaseModel):
@@ -37,7 +42,32 @@ async def get_config():
         brave_key_configured=bool(settings.BRAVE_SEARCH_API_KEY),
         database_url="sqlite" if "sqlite" in settings.DATABASE_URL else "postgresql",
         max_sources=settings.MAX_SOURCES,
+        guardrails_enabled=settings.GUARDRAILS_ENABLED,
+        cache_enabled=settings.CACHE_ENABLED,
+        rate_limit_enabled=settings.RATE_LIMIT_ENABLED,
     )
+
+
+@router.get("/metrics")
+async def get_system_metrics() -> Dict[str, Any]:
+    """Returns live cache hit/miss stats, rate-limiter stats, and guardrail status."""
+    return {
+        "guardrails": {
+            "enabled": settings.GUARDRAILS_ENABLED,
+            "max_topic_length": settings.GUARDRAILS_MAX_TOPIC_LENGTH,
+            "max_content_chars": settings.GUARDRAILS_MAX_CONTENT_CHARS,
+        },
+        "cache": cache_manager.stats(),
+        "rate_limiter": api_rate_limiter.stats(),
+    }
+
+
+@router.post("/cache/clear")
+async def clear_cache() -> Dict[str, Any]:
+    """Clears all cached search and extraction entries."""
+    cleared = await cache_manager.clear()
+    logger.info(f"Cache cleared via API ({cleared} items removed).")
+    return {"status": "success", "cleared_items": cleared}
 
 
 @router.post("")

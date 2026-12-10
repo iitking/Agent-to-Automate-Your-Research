@@ -7,6 +7,7 @@ from fastapi.responses import FileResponse, StreamingResponse
 from sqlalchemy import select, func, desc
 from sqlalchemy.ext.asyncio import AsyncSession
 from app.core.config import settings
+from app.core.guardrails import validate_research_topic
 from app.database.connection import get_db
 from app.database.models import (
     ResearchTask,
@@ -33,9 +34,16 @@ research_service = ResearchService()
 
 @router.post("", status_code=status.HTTP_201_CREATED)
 async def create_research(payload: ResearchCreateRequest):
-    """Create and queue a new research task."""
+    """Create and queue a new research task after passing input guardrails."""
+    guardrail_res = validate_research_topic(payload.topic)
+    if not guardrail_res.passed:
+        raise HTTPException(
+            status_code=status.HTTP_400_BAD_REQUEST,
+            detail="; ".join(guardrail_res.blocked_reasons),
+        )
+
     task = await research_service.create_research_task(
-        topic=payload.topic,
+        topic=guardrail_res.sanitized_text,
         research_depth=payload.research_depth.value,
         max_sources=payload.max_sources,
         include_academic_papers=payload.include_academic_papers,

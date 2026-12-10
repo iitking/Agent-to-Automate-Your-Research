@@ -40,6 +40,24 @@ class Settings(BaseSettings):
     MAX_DOCUMENT_SIZE_MB: int = 15
     EXPORTS_DIR: str = str(Path(__file__).resolve().parent.parent.parent / "exports")
 
+    # Guardrails
+    GUARDRAILS_ENABLED: bool = True
+    GUARDRAILS_MAX_TOPIC_LENGTH: int = 500
+    GUARDRAILS_MAX_CONTENT_CHARS: int = 50000
+
+    # Caching
+    CACHE_ENABLED: bool = True
+    CACHE_MAX_ITEMS: int = 500
+    SEARCH_CACHE_TTL_SECONDS: int = 1800
+    EXTRACTION_CACHE_TTL_SECONDS: int = 3600
+
+    # Rate Limiting
+    RATE_LIMIT_ENABLED: bool = True
+    API_RATE_LIMIT_REQUESTS: int = 60
+    API_RATE_LIMIT_WINDOW_SECONDS: int = 60
+    RESEARCH_CREATE_RATE_LIMIT: int = 10
+    RESEARCH_CREATE_WINDOW_SECONDS: int = 60
+
     # CORS
     CORS_ORIGINS: List[str] = ["http://localhost:5173", "http://localhost:3000", "http://127.0.0.1:5173", "*"]
 

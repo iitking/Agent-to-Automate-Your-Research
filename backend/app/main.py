@@ -6,6 +6,7 @@ from fastapi.middleware.cors import CORSMiddleware
 from fastapi.staticfiles import StaticFiles
 from app.core.config import settings
 from app.core.logging import setup_logging, logger
+from app.core.rate_limiter import RateLimitMiddleware
 from app.database.connection import init_db
 from app.api.routes import health, research, config
 
@@ -35,6 +36,9 @@ app.add_middleware(
     allow_methods=["*"],
     allow_headers=["*"],
 )
+
+# Rate limiting middleware for /api/* routes
+app.add_middleware(RateLimitMiddleware)
 
 # Include API Routers
 app.include_router(health.router)

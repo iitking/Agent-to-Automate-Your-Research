@@ -1,6 +1,9 @@
 import asyncio
 from typing import Any, Dict, List
+from app.core.config import settings
 from app.core.logging import logger
+from app.core.cache import cache_manager
+from app.core.guardrails import sanitize_untrusted_content
 from app.tools.extraction.trafilatura_extractor import TrafilaturaExtractor
 from app.tools.extraction.pdf_extractor import PDFExtractor
 from app.tools.extraction.playwright_extractor import PlaywrightExtractor
@@ -10,8 +13,8 @@ class InformationExtractionAgent:
     """
     Information Extraction Agent:
     - Retrieves real accessible pages using Trafilatura and PDF extractor.
-    - Handles HTML articles, academic abstracts, and PDF files.
-    - Preserves source provenance and records extraction statuses honestly.
+    - Caches extracted documents by normalized URL to avoid redundant network fetches.
+    - Applies content guardrails to sanitize untrusted web/PDF text against prompt injection.
     """
     def __init__(self):
         self.html_extractor = TrafilaturaExtractor()
@@ -25,34 +28,53 @@ class InformationExtractionAgent:
 
         async def process_single(source: Dict[str, Any]):
             url = source.get("url", "")
-            source_type = source.get("source_type", "web")
             pdf_url = source.get("pdf_url") or (url if url.lower().endswith(".pdf") else None)
+            target_url = pdf_url or url
+
+            # Check extraction cache
+            cache_key = cache_manager.make_key("extraction", target_url)
+            cached = await cache_manager.get(cache_key)
+            if cached is not None:
+                logger.info(f"Cache HIT for content extraction: {target_url}")
+                source.update(cached)
+                return source
 
             # If PDF available
             if pdf_url:
                 text, status, content_hash, pages = await self.pdf_extractor.extract_pdf(pdf_url)
                 if status == "success" and text:
-                    source["extraction_status"] = "success"
-                    source["extracted_text"] = text
-                    source["content_hash"] = content_hash
-                    source["content_length"] = len(text)
-                    source["page_count"] = pages
+                    sanitized = sanitize_untrusted_content(text, source_url=pdf_url).sanitized_text
+                    extracted_payload = {
+                        "extraction_status": "success",
+                        "extracted_text": sanitized,
+                        "content_hash": content_hash,
+                        "content_length": len(sanitized),
+                        "page_count": pages,
+                    }
+                    await cache_manager.set(cache_key, extracted_payload, ttl_seconds=settings.EXTRACTION_CACHE_TTL_SECONDS)
+                    source.update(extracted_payload)
                     return source
 
             # Web HTML extraction
             text, status, content_hash = await self.html_extractor.extract_content(url)
             if status == "success" and text:
-                source["extraction_status"] = "success"
-                source["extracted_text"] = text
-                source["content_hash"] = content_hash
-                source["content_length"] = len(text)
+                sanitized = sanitize_untrusted_content(text, source_url=url).sanitized_text
+                extracted_payload = {
+                    "extraction_status": "success",
+                    "extracted_text": sanitized,
+                    "content_hash": content_hash,
+                    "content_length": len(sanitized),
+                }
+                await cache_manager.set(cache_key, extracted_payload, ttl_seconds=settings.EXTRACTION_CACHE_TTL_SECONDS)
+                source.update(extracted_payload)
             else:
                 # If extraction failed but search returned a detailed snippet/abstract, retain it with honest status
                 snippet = source.get("snippet", "")
                 if snippet and len(snippet) > 100:
+                    sanitized_snippet = sanitize_untrusted_content(snippet, source_url=url).sanitized_text
                     source["extraction_status"] = "snippet_only"
-                    source["extracted_text"] = snippet
-                    source["content_length"] = len(snippet)
+                    source["extracted_text"] = sanitized_snippet
+                    source["content_length"] = len(sanitized_snippet)
                 else:
                     source["extraction_status"] = status
                     source["extracted_text"] = None

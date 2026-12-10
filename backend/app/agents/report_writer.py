@@ -1,5 +1,6 @@
 from typing import Any, Dict, List
 from app.core.logging import logger
+from app.core.guardrails import validate_output_guardrails
 from app.services.llm_service import get_llm_provider
 from app.tools.validation.citation_validator import validate_report_citations
 
@@ -102,4 +103,6 @@ class ReportWriterAgent:
         if "## 12. References" not in markdown_report:
             markdown_report += f"\n\n## 12. References\n\n{references_text}\n"
 
-        return markdown_report
+        # Apply output guardrails (secret redaction + citation integrity check)
+        guardrail_out = validate_output_guardrails(markdown_report, sources)
+        return guardrail_out.sanitized_text
